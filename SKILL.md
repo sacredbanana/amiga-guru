@@ -65,11 +65,11 @@ Replace `<skill-dir>` with this skill's directory. **If the script succeeds**, r
 
 ### Toolchain Header Cache (Docker images)
 
-When Docker is available, copy the complete header set out of the toolchain images:
+Copy the complete header set out of the toolchain images. The script prints only the cache path on stdout, so keep its exit status:
 
 ```bash
-TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh m68k-amigaos | tail -n 1)  # the target(s) you need
-TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh | tail -n 1)               # all three
+TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh m68k-amigaos); echo "exit $?"  # the target(s) you need
+TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh); echo "exit $?"               # all three
 ```
 
 - It pulls an image that isn't on this machine and checks for a newer one at most once a day (`PULL_EVERY_HOURS`, default 24). A first download is 1.5–3.5 GB per image and can take several minutes, so name only the targets the question needs, run it with a long timeout or in the background, and tell the user it is downloading. `PULL=never` uses only local images; `PULL=always` checks for updates on every run.
@@ -86,7 +86,33 @@ Where the headers are (under `$TC/<target>/`, in compiler search order):
 | `ppc-amigaos` | `ppc-amigaos/include`, the C runtime (`SDK/newlib/include` + `SDK/local/newlib/include` by default, `SDK/clib4/include` with `-mcrt=clib4`, `SDK/clib2/include` with `-mcrt=clib2`), `ppc-amigaos/SDK/include/include_h`, `ppc-amigaos/SDK/include/netinclude`, `ppc-amigaos/SDK/local/common/include` |
 | `ppc-morphos` | `os-include`, `usr/include`, `ppc-morphos/include`, `includestd` (only with `-noixemul`), `include` |
 
-If the script fails or no image is present, say so and use the next source below.
+If the script fails, use the next source below, and handle a Docker problem as described next.
+
+### When Docker Is Not Available
+
+The exit status says why:
+
+| Exit | Meaning | What setting it up takes |
+|---|---|---|
+| 0 | Headers available | Nothing |
+| 1 | Docker works, but no image could be pulled (network, disk space, registry) | Show the script's error; nothing to set up |
+| 2 | Docker is not installed | Install Docker Desktop (macOS, Windows) or Docker Engine (Linux) |
+| 3 | Docker is installed but not running | Start it |
+| 4 | Docker is running, but this user may not use it (Linux) | Add the user to the `docker` group |
+
+For 2, 3 or 4, **tell the user once, then keep working without it**:
+
+- Say it in one or two sentences, at the point it first matters (the first header lookup or build request of the session): Docker isn't available (not installed, not running, or not permitted) and what that costs for this question. For an OS3 system API, the answer comes from the autodocs and the NDK headers can't be checked. For a build request, nothing can be compiled here.
+- Offer to help set it up, then carry on with the answer from the other sources in the same reply. Don't wait for a reply, and don't let the offer replace the answer.
+- If the user declines or doesn't take up the offer, don't raise it again in this session; keep noting unchecked headers where it matters to an answer.
+- Don't offer setup when you run in a hosted or cloud environment rather than on the user's own computer: the user can't install Docker there, so just say the headers can't be checked in this environment. Don't offer it either when a native toolchain already provides the headers (option 2 below), unless the user asks to build with the Docker images.
+
+If the user accepts, help according to the exit status, and verify each step instead of assuming it worked:
+
+- **2, not installed:** find their OS (`uname -s`, or what they tell you) and walk them through the **Installing Docker** steps in this skill's README (https://github.com/sacredbanana/amiga-guru#docker-recommended): Docker Desktop on macOS (Apple Silicon or Intel build) and Windows (with WSL 2), Docker Engine on Linux (`docker.io` on Debian/Ubuntu, otherwise https://docs.docker.com/engine/install/). The user runs installers and anything that needs their password; never install anything without their go-ahead. Mention that Docker Desktop is free for personal use, education and small businesses.
+- **3, not running:** on macOS, offer to run `open -a Docker`; on Windows, they start Docker Desktop from the Start menu; on Linux, they run `sudo systemctl start docker` (or `enable --now` to start it at boot). Wait until `docker info` succeeds.
+- **4, not permitted:** they run `sudo usermod -aG docker $USER`, then log out and back in (or run `newgrp docker` in that terminal).
+- Then check with `docker run --rm hello-world`, rerun the script for the targets you need, and redo the header lookup that was missing. The first image download is 1.5–3.5 GB; say so before starting it.
 
 ### Which source to use for a header
 
@@ -254,8 +280,9 @@ When asked for a target not covered here: (1) identify the CPU architecture and 
 
 1. Read the project's build docs (`AGENTS.md`, `README`, `Makefile*`, `build_*.sh`).
 2. Pick the target OS/arch, then run the project script (or the Docker pattern above).
-3. On failure: show the real output; classify as missing include (find the header in the toolchain cache and check `search-path.txt` for the project's runtime flag; a header outside that search order needs a `-I`), undefined reference (missing `-l`, wrong multilib, libnix errno), or a platform `#ifdef` problem.
-4. Verify the produced binary exists in `out/` (or equivalent) and, if an emulator is available (AmiKit/Amiberry/WinUAE/QEMU for OS4/MorphOS), smoke-test it.
+3. If Docker is needed but missing, not running or not permitted, follow **When Docker Is Not Available** (offer once, then explain what you can still do without building).
+4. On failure: show the real output; classify as missing include (find the header in the toolchain cache and check `search-path.txt` for the project's runtime flag; a header outside that search order needs a `-I`), undefined reference (missing `-l`, wrong multilib, libnix errno), or a platform `#ifdef` problem.
+5. Verify the produced binary exists in `out/` (or equivalent) and, if an emulator is available (AmiKit/Amiberry/WinUAE/QEMU for OS4/MorphOS), smoke-test it.
 
 ---
 

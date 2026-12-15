@@ -25,8 +25,15 @@
 #
 # A failed pull is not fatal: the local image is used if there is one, and a
 # target without an image is skipped. Headers are re-copied only when the
-# image ID changes. Prints the cache root on the last line of stdout when at
-# least one target is available; exits non-zero when none is.
+# image ID changes. Prints the cache root (and nothing else) on stdout when
+# at least one target is available.
+#
+# Exit status:
+#   0  headers available
+#   1  no headers: no image could be found or pulled, or bad arguments
+#   2  Docker is not installed (no docker command)
+#   3  Docker is installed but not running (daemon not reachable)
+#   4  Docker is running but this user may not use it (Linux docker group)
 set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,12 +54,17 @@ else
 fi
 
 if ! command -v docker >/dev/null 2>&1; then
-  echo "docker not found: cannot read the toolchain headers." >&2
-  exit 1
+  echo "Docker is not installed (no docker command): cannot read the toolchain headers." >&2
+  exit 2
 fi
-if ! docker info >/dev/null 2>&1; then
-  echo "The Docker daemon is not reachable: cannot read the toolchain headers." >&2
-  exit 1
+if ! err=$(docker info 2>&1 >/dev/null); then
+  case "$err" in
+    *"permission denied"*)
+      echo "Docker is running but this user is not allowed to use it (on Linux: add the user to the docker group, then log in again)." >&2
+      exit 4 ;;
+  esac
+  echo "Docker is installed but not running (the daemon is not reachable): cannot read the toolchain headers." >&2
+  exit 3
 fi
 
 mkdir -p "$ROOT"

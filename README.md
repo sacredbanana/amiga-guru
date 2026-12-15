@@ -64,6 +64,8 @@ With Docker available, the assistant can:
 - **Tell you which header a build actually uses.** It records each compiler's include search order for every C runtime (libnix, clib2, ixemul, newlib, clib4), so it can explain why a definition is missing or comes from the wrong file.
 - **Build and test your project.** It can compile for AmigaOS 3, AmigaOS 4 and MorphOS and fix the errors itself, with the same toolchain on macOS (Intel or Apple Silicon), Windows and Linux.
 
+If Docker isn't installed, isn't running, or your user isn't allowed to use it, the assistant tells you once, offers to walk you through fixing it, and keeps helping without it in the meantime.
+
 The skill handles the images itself: it downloads only the ones a question needs, checks for updates once a day, and copies just their headers into its cache (33–61 MB per target). Each image takes 1.6–3.3 GB of disk space, and the first download takes a few minutes.
 
 ### Installing Docker
