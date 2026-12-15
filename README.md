@@ -4,7 +4,7 @@ A skill for Amiga software development in the [ChatGPT desktop app](https://lear
 
 ## What it does
 
-- **Up-to-date API reference**: keeps a local sparse clone of [sacredbanana/AmigaSDK-gcc](https://github.com/sacredbanana/AmigaSDK-gcc) (autodocs and SDK/NDK headers for OS3, OS4 and MorphOS, no binaries) and searches it directly for function signatures, structs, constants and examples. GitHub links accompany every file it cites.
+- **Up-to-date API reference**: keeps a local sparse clone of [sacredbanana/AmigaSDK-gcc](https://github.com/sacredbanana/AmigaSDK-gcc) (autodocs, examples and SDK headers for OS3, OS4 and MorphOS, no binaries) and, when Docker is available, a copy of every header in the `sacredbanana/amiga-compiler` toolchain images (including the OS3 NDK 3.2, which the SDK repo does not carry). It searches them directly for function signatures, structs, constants and examples, and links every file it cites.
 - **Classic books**: recommends the best manual from the [retro-commodore.eu](https://www.retro-commodore.eu/amiga-development/) catalog (ROM Kernel Reference Manuals, Hardware Reference Manual, Intuition Reference Manual, Abacus titles, ARexx...) with direct download links.
 - **Real-time 3D graphics**: points to Andrew Tyler's [Amiga Real-Time 3D Graphics](https://amigasourcecodepreservation.gitlab.io/amiga-real-time-3d-graphics) (full book and 68000 sources, CC BY-SA 4.0), Michael Watson's [Frontier: Elite II renderer write-up](http://watsonmw.com/fintro/) and its C source [fe2-intro](https://github.com/watsonmw/fe2-intro) for 3D engines, fixed-point maths, depth sorting and palette tricks.
 - **Building and cross-compiling**: verified toolchain settings, Docker images (`sacredbanana/amiga-compiler:m68k-amigaos`, `ppc-amigaos`, `ppc-morphos`), Makefile patterns, native Bebbo GCC setup, and known gotchas such as `-fbaserel` with MUI/BOOPSI and the libnix `errno` link error.
@@ -56,7 +56,7 @@ Run this from a checkout of this repository. Do not zip a working folder contain
 
 - Shell access, `git`, `bash` and a writable skill directory for the SDK cache (without them the skill uses the host's web tools to browse GitHub file by file)
 - Network access to GitHub, GitLab, retro-commodore.eu and watsonmw.com
-- Docker, optionally, for building Amiga projects with the toolchain images
+- Docker, optionally, for building Amiga projects with the toolchain images and for the complete header cache (the OS3 system headers come only from the toolchain)
 
 The skill uses whichever shell, file-reading and web tools its host provides. A chat with web access alone can provide reference guidance; building requires a local execution environment with the relevant toolchain. It does not assume access to your other chats or project files.
 
@@ -67,12 +67,15 @@ The skill uses whichever shell, file-reading and web tools its host provides. A 
 | `SKILL.md` | The skill itself: instructions, build reference and source-matching rules |
 | `agents/openai.yaml` | ChatGPT/Codex display metadata; Claude uses the same `SKILL.md` |
 | `scripts/sync-cache.sh` | Creates or updates the AmigaSDK-gcc sparse clone in `cache/amigasdk-gcc` and prints its path |
+| `scripts/sync-toolchain-headers.sh` | Copies the headers (and `fd`/`sfd` files) out of the local `sacredbanana/amiga-compiler` images into `cache/toolchain/<target>`, with each compiler's include search order, and prints the path |
 | `cache/` | Created on first use; git-ignored, never commit it |
 
-To refresh the SDK cache by hand:
+To refresh the caches by hand:
 
 ```bash
-./scripts/sync-cache.sh
+bash scripts/sync-cache.sh
+bash scripts/sync-toolchain-headers.sh                  # images already pulled
+PULL=1 bash scripts/sync-toolchain-headers.sh m68k-amigaos   # pull first (1.5-3.5 GB per image)
 ```
 
 ## License

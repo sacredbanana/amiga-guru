@@ -15,83 +15,125 @@ When shell execution, `git` or a writable skill directory is unavailable, use **
 
 Use relevant project files or reference material already available in the current chat or workspace. Do not assume access to other chats, a personal Amiga Guru Project, or the user's host filesystem from a hosted session. Building requires an execution environment with the relevant compiler or Docker; otherwise provide commands for the user to run and distinguish them from executed checks.
 
-## GitHub Repo Cache (AmigaSDK-gcc)
+## Reference Caches
 
-When shell execution, `git` and a writable skill directory are available, **attempt to clone the repo into a local cache before browsing individual GitHub files**. This is faster and more reliable than file-by-file GitHub access. Otherwise use the browsing fallback.
+Two local caches back API answers. Both live inside this skill's directory:
 
-### Cache Setup
+| Cache | Created by | Holds | Needs |
+|---|---|---|---|
+| `cache/amigasdk-gcc` | `scripts/sync-cache.sh` | Sparse clone of AmigaSDK-gcc: autodocs, examples, and the headers that repo adds on top of the toolchain | `git`, network |
+| `cache/toolchain/<target>` | `scripts/sync-toolchain-headers.sh` | Every header the cross-compiler sees, copied from the `sacredbanana/amiga-compiler` Docker image for that target | Docker, with the image on this machine |
 
-**The skill's own cache is the only cache.** It lives at `cache/amigasdk-gcc` inside this skill's directory (the folder containing this `SKILL.md`; use the skill path supplied by the host). Never clone, download or read the SDK repo from anywhere else: not `/tmp`, not a project's `.agents/skills/amiga-sdk-docs/cache/`, not the user's working directory, and not a different skill's cache. If another clone happens to exist elsewhere, ignore it.
+**AmigaSDK-gcc is not a complete header set.** It is an overlay: the Dockerfiles copy `<os>/sdk/` over the `amigadev/crosstools` base image, which already holds the compiler, the C runtimes and, for OS3, the whole NDK 3.2 (`exec/`, `dos/`, `intuition/`, `graphics/`, `proto/`, `inline/`, `clib/`, the `.i` assembler includes). The repo carries none of those OS3 system headers. For OS4 and MorphOS it carries the full system SDK, but the image adds more (newlib, clib2/clib4, `ppc-amigaos/include`, `includestd`...). Only the toolchain cache has everything, in the order the compiler searches it.
 
-When local caching is available, run the bundled script at the start of any session where you'll need the GitHub docs or headers. It works out the skill directory from its own location, creates or updates the sparse clone (docs + headers only, no SDK binaries) and prints the cache path as its last line:
+When shell execution, `git` and a writable skill directory are available, **sync the caches before browsing individual GitHub files**. That is faster and more reliable than file-by-file GitHub access. Otherwise use the browsing fallback.
 
-```bash
-CACHE=$(<skill-dir>/scripts/sync-cache.sh | tail -n 1)
-```
+### Cache Rules
 
-Replace `<skill-dir>` with this skill's directory. Wait for the script to finish before reading from the cache. Never commit the cache; `cache/.gitignore` keeps its contents out of git and out of packaged `.skill` files.
+**The skill's own caches are the only caches.** They live under `cache/` inside this skill's directory (the folder containing this `SKILL.md`; use the skill path supplied by the host). Never clone, download, extract or read the SDK repo or toolchain headers from anywhere else: not `/tmp`, not a project's `.agents/skills/amiga-sdk-docs/cache/`, not the user's working directory, and not a different skill's cache. If another copy happens to exist elsewhere, ignore it. The one exception is a native toolchain install, described under **Which source to use for a header**.
 
-**If the script succeeds**, read files directly from `$CACHE` instead of fetching from GitHub one by one. The cache contains:
-
-| Path | Contents | Size |
-|------|----------|------|
-| `amigaos3/docs/` | OS3 autodocs, examples, guides | ~14 MB |
-| `amigaos3/sdk/m68k-amigaos/include/` | OS3 SDK headers (exec, intuition, libraries, proto, inline4, third-party) | ~14 MB |
-| `amigaos3/sdk/m68k-amigaos/ndk-include/` | OS3 NDK headers + `.i` assembler includes | ~6 MB |
-| `amigaos4/docs/` | OS4 autodocs, examples, MUI docs | ~33 MB |
-| `amigaos4/sdk/ppc-amigaos/SDK/include/` | OS4 SDK headers | ~14 MB |
-| `amigaos4/sdk/ppc-amigaos/SDK/local/common/include/` | OS4 local/third-party headers | ~1 MB |
-| `morphos/docs/` | MorphOS autodocs | ~5 MB |
-| `morphos/sdk/include/` | MorphOS SDK headers | ~6 MB |
-| `morphos/sdk/os-include/` | MorphOS OS includes | ~8 MB |
-| `morphos/sdk/ppc-morphos/include/` | MorphOS PPC-specific headers | ~0.4 MB |
-
-**If the script fails** (network error, git unavailable, disk full, skill directory not writable, etc.), do not fall back to a cache anywhere else. Fall through to the standard GitHub browsing approach described in the **Fallback: Direct GitHub Browsing** section below, and always tell the user which mode you're using.
+Never commit a cache; `cache/.gitignore` keeps its contents out of git and out of packaged `.skill` files. Both scripts print their cache path as the last line of stdout; wait for a script to finish before reading from its cache.
 
 **Other downloads:** if you need to download any other reference file (e.g. the Aminet RKRM DOS PDF), save it under this skill's `cache/downloads/` directory, never to `/tmp` or the project directory.
 
-### Using the Cache
+### SDK Repo Cache (AmigaSDK-gcc)
 
-Once the cache is ready (`$CACHE` is the path printed by `sync-cache.sh`), navigate it like a local filesystem:
+Run at the start of any session where you'll need the autodocs, examples or SDK headers. It creates or updates the sparse clone (docs and headers only, no SDK binaries):
 
 ```bash
-# Find a specific header
-find $CACHE -name "exec.h" 
-find $CACHE -name "intuition.h"
-
-# Search for a struct, function or constant across all headers
-grep -r "struct Node" $CACHE/amigaos3/sdk/m68k-amigaos/include/
-grep -r "AllocMem" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/
-
-# Find all autodoc files matching a topic
-find $CACHE -name "*.doc" | grep -i exec
-
-# Search for a function across all autodocs
-grep -r "AllocMem" $CACHE/amigaos3/docs/Autodocs/ | head -20
-
-# List proto headers (function prototypes)
-ls $CACHE/amigaos3/sdk/m68k-amigaos/include/proto/
-
-# Read a specific header
-cat $CACHE/amigaos3/sdk/m68k-amigaos/include/exec/memory.h
-
-# Cross-OS comparison
-grep -r "IExec" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/ | head -10
+CACHE=$(bash <skill-dir>/scripts/sync-cache.sh | tail -n 1)
 ```
 
-When providing file references to the user, also give the equivalent GitHub URL:
-`https://github.com/sacredbanana/AmigaSDK-gcc/blob/master/<relative-path>`
+Replace `<skill-dir>` with this skill's directory. **If the script succeeds**, read files from `$CACHE` instead of fetching them from GitHub one by one:
+
+| Path | Contents | Size |
+|------|----------|------|
+| `amigaos3/docs/` | OS3 autodocs (`Autodocs/`), examples, guides: **the OS3 system API reference in this cache** | ~13 MB |
+| `amigaos3/sdk/m68k-amigaos/include/` | OS3 **third-party** headers only: MUI, AmiSSL, OpenSSL, SDL2/3, GLES, Warp3D, CyberGraphX, Picasso96, guigfx, codesets, json-c, SDI, xadmaster... No `exec/`, `dos/`, `intuition/` system headers | ~19 MB |
+| `amigaos3/sdk/m68k-amigaos/ndk-include/` | Only the translator.library v42.4 replacement (`dos/clib/translator_protos.h`, `fd/translator.fd`), not the NDK | <0.1 MB |
+| `amigaos4/docs/` | OS4 autodocs, examples, MUI docs | ~52 MB |
+| `amigaos4/sdk/ppc-amigaos/SDK/include/` | OS4 SDK system headers (`include_h/`, `netinclude/`) | ~20 MB |
+| `amigaos4/sdk/ppc-amigaos/SDK/local/common/include/` | OS4 local/third-party headers | ~5 MB |
+| `morphos/docs/` | MorphOS autodocs | ~5 MB |
+| `morphos/sdk/include/` | MorphOS SDK headers | ~9 MB |
+| `morphos/sdk/os-include/` | MorphOS OS includes | ~8 MB |
+| `morphos/sdk/ppc-morphos/include/` | MorphOS PPC-specific headers | ~0.3 MB |
+
+**If the script fails** (network error, git unavailable, disk full, skill directory not writable, etc.), do not fall back to a cache anywhere else. Fall through to **Fallback: Direct GitHub Browsing** below, and always tell the user which mode you're using.
+
+### Toolchain Header Cache (Docker images)
+
+When Docker is available, copy the complete header set out of the toolchain images:
+
+```bash
+TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh | tail -n 1)               # all targets
+TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh m68k-amigaos | tail -n 1)  # just one
+```
+
+- It only reads images already on this machine and skips the rest. `PULL=1` pulls them first, but each image is 1.5–3.5 GB: pull only when the user is building with the images anyway or agrees to the download.
+- It copies headers, `fd` and `sfd` files only (about 36 MB for m68k-amigaos, 61 MB for ppc-amigaos, 33 MB for ppc-morphos) and re-copies a target only when its image changes. It takes seconds.
+- `$TC/<target>/` mirrors `/opt/amiga` inside the image: `/opt/amiga/X` is `$TC/<target>/X`.
+- `$TC/<target>/search-path.txt` lists the compiler's `<...>` include search order (first match wins) for each C runtime flag (`[default]`, `[-noixemul]`, `[-mcrt=clib2]`...). Read the section matching the project's flags to say which copy of a header a build would actually pick up.
+
+Where the headers are (under `$TC/<target>/`, in compiler search order):
+
+| Target | Directories |
+|---|---|
+| `m68k-amigaos` | The C runtime's own directory first (`m68k-amigaos/libnix/include` with `-noixemul`, `m68k-amigaos/clib2/include` with `-mcrt=clib2`, `m68k-amigaos/ixemul/include` with `-mcrt=ixemul`), then `m68k-amigaos/ndk-include` (NDK 3.2: exec, dos, intuition, graphics, proto, inline, clib, the `.i` includes), `m68k-amigaos/sys-include`, `m68k-amigaos/include` (AmigaSDK-gcc third-party headers). Also cached but in none of these search orders: `m68k-amigaos/ndk13-include` (NDK 1.3) |
+| `ppc-amigaos` | `ppc-amigaos/include`, the C runtime (`SDK/newlib/include` + `SDK/local/newlib/include` by default, `SDK/clib4/include` with `-mcrt=clib4`, `SDK/clib2/include` with `-mcrt=clib2`), `ppc-amigaos/SDK/include/include_h`, `ppc-amigaos/SDK/include/netinclude`, `ppc-amigaos/SDK/local/common/include` |
+| `ppc-morphos` | `os-include`, `usr/include`, `ppc-morphos/include`, `includestd` (only with `-noixemul`), `include` |
+
+If the script fails or no image is present, say so and use the next source below.
+
+### Which source to use for a header
+
+1. **Toolchain cache** (`$TC/<target>/`): authoritative for every target, and the only complete source of OS3 system headers.
+2. **Native toolchain install** (Bebbo's amiga-gcc, or another native cross-compiler with the AmigaSDK-gcc overlay): run `<target>-gcc -x c -E -Wp,-v - </dev/null` and read the listed directories in place, or `find /opt/amiga -name exec.h`. If the listed directories do not exist on this host (the "compiler" is a wrapper that runs Docker, for example), use the Docker image route instead.
+3. **SDK repo cache** (`$CACHE`): complete for OS4 and MorphOS system headers, but for OS3 only third-party headers. For an OS3 system function, structure or constant without either source above, read `$CACHE/amigaos3/docs/Autodocs/` and tell the user the NDK headers themselves were not checked.
+
+Never present an OS4 or MorphOS copy of a header as the OS3 one. If you use it to answer an OS3 question, say so: OS4 calls go through interfaces (`IExec->AllocVecTags()`, `interfaces/`, `inline4/`) and MorphOS uses `ppcinline/` and its own extensions, so prototypes and structures can differ from NDK 3.2.
+
+### Using the Caches
+
+```bash
+# OS3 system headers (toolchain cache)
+cat $TC/m68k-amigaos/m68k-amigaos/ndk-include/exec/nodes.h
+grep -rn "struct Node" $TC/m68k-amigaos/m68k-amigaos/ndk-include/exec/
+ls $TC/m68k-amigaos/m68k-amigaos/ndk-include/proto/
+cat $TC/m68k-amigaos/search-path.txt
+
+# Find which copies of a header exist for a target
+find $TC/ppc-amigaos -name "exec.h"
+
+# OS3 autodocs and third-party headers (SDK repo cache)
+grep -rn "AllocMem" $CACHE/amigaos3/docs/Autodocs/exec.doc | head -20
+find $CACHE -name "*.doc" | grep -i exec
+ls $CACHE/amigaos3/sdk/m68k-amigaos/include/mui/
+
+# OS4 and MorphOS system headers (complete in either cache)
+grep -rn "AllocVecTags" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/include_h/interfaces/exec.h
+cat $CACHE/morphos/sdk/os-include/exec/memory.h
+
+# Cross-OS comparison
+grep -rn "IExec" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/ | head -10
+```
+
+When citing a file:
+
+- From `$CACHE`: give the GitHub URL `https://github.com/sacredbanana/AmigaSDK-gcc/blob/master/<relative-path>`.
+- From `$TC`: give its path in the image (`/opt/amiga/<path>`). If the same file exists in AmigaSDK-gcc at `<os>/sdk/<path>` (`amigaos3`, `amigaos4` or `morphos`), it came from that repo's overlay, so give that GitHub URL too. Otherwise it came from the `amigadev/crosstools` base image and has no GitHub link here.
 
 ---
 
 ## Fallback: Direct GitHub Browsing
 
-Use this when the host lacks local execution or the skill's own cache cannot be created or updated. Browse and read files one at a time using the host's web search and page-reading tools:
+Use this when the host lacks local execution or the skill's own SDK repo cache cannot be created or updated. Browse and read files one at a time using the host's web search and page-reading tools:
 
 - Primary repo: https://github.com/sacredbanana/AmigaSDK-gcc
 - Start by browsing the main page and README for overview and installation notes (Bebbo GCC, Docker images).
 - Explore the three main directories: amigaos3/, amigaos4/, and morphos/.
 - For a specific library or function (e.g. exec.library, intuition.library, roadshow, amissl, guigfx, codesets) locate the relevant include files or subfolders inside the matching OS directory.
+- The OS3 NDK 3.2 system headers (`exec/`, `dos/`, `intuition/`, `proto/`...) are **not** in this repo: they come with the toolchain. For OS3 system calls read `amigaos3/docs/Autodocs/` and tell the user the headers themselves were not checked. `amigaos3/sdk/m68k-amigaos/include/` holds third-party headers only.
 - Look for autodoc-style comments in source, function prototypes, constants, and any example code or combine-docs.sh output.
 - When the query involves modern development, third-party libraries, or up-to-date function signatures for OS3.2 / OS4 / MorphOS, prioritize this repo over older printed books.
 - Provide direct GitHub links to folders or specific files (blob or raw) so the user can view the exact source.
@@ -140,7 +182,7 @@ docker run --rm \
 ### Verified: native install (no Docker)
 
 1. Install Bebbo's amiga-gcc devkit: https://github.com/bebbo/amiga-gcc
-2. Copy the contents of the AmigaSDK-gcc `<os>/sdk/` directory over the toolkit (e.g. `amigaos3/sdk/*` into `/opt/amiga`), replacing existing files.
+2. Copy the contents of the AmigaSDK-gcc `<os>/sdk/` directory over the toolkit (e.g. `amigaos3/sdk/*` into `/opt/amiga`), replacing existing files. Bebbo's install already provides the NDK 3.2 headers and C runtimes; the SDK repo adds third-party libraries on top.
 3. Set `FLEXCAT_SDDIR=/opt/amiga/lib/flexcat` if you use FlexCat catalogs.
 
 ### Verified: per-target Makefile settings
@@ -162,7 +204,7 @@ Makefile skeleton used by all three: `-MP -MMD` dependency files, `VPATH` over `
 - **AmigaOS 3**: Roadshow 1.5, AmiSSL 5.27, translator.library 42.4, textfield.gadget 3.1, json-c 0.19, Codesets 6.22, guigfx.library 20.1, FlexCat source descriptions, RxMUI 42.7, libmagic 5.48, MCC_ActionTextEditor, MCC_AudioPlayer.
 - **AmigaOS 4**: AmiSSL 5.27, Cairo, Flex, Expat, Execsg, MiniGL, Pthreads, Python, SDI 1.7, Flite device, json-c, Codesets, guigfx, FlexCat SDs, libmagic, MCC_ActionTextEditor, MCC_AudioPlayer.
 - **MorphOS**: json-c, Codesets, guigfx, FlexCat SDs, libmagic, MCC_ActionTextEditor, MCC_AudioPlayer (OpenSSL/pthread come from the MorphOS SDK).
-- Other C runtimes shipped for OS3 under `amigaos3/sdk/m68k-amigaos/`: `libnix` (default with `-noixemul`), `ixemul`, `clib2`, plus `vbcc` support files and NDK 1.3 includes (`ndk13-include`). Multilibs: `lib`, `libb` (baserel), `libm020`, `libm060`, `libb32`.
+- Other C runtimes shipped for OS3 under `amigaos3/sdk/m68k-amigaos/`: `libnix` (default with `-noixemul`), `ixemul`, `clib2`, plus `vbcc` support files. The NDK 1.3 includes (`ndk13-include`) come from the base image, not the repo. Multilibs: `lib`, `libb` (baserel), `libm020`, `libm060`, `libb32`.
 
 ### Verified: gotchas that have bitten real builds
 
@@ -173,7 +215,7 @@ Makefile skeleton used by all three: `-MP -MMD` dependency files, `VPATH` over `
 - **Host line endings/encoding**: Amiga source and docs are often ISO 8859-1; check the project's rules before editing with tools that assume UTF-8.
 - **Per-target `#ifdef`s**: guard OS-specific code with `__AMIGAOS3__`, `__AMIGAOS4__`, `__MORPHOS__` (and project macros such as `DAEMON`) and keep all targets compiling.
 - Packaging: `package.sh` in AmigaGPT does a clean build for all three platforms, copies executables and catalogs into a bundle directory and creates an `.lha`.
-- Autodocs/NDK reading goes through the cache described above; headers live under `amigaos3/sdk/m68k-amigaos/{include,ndk-include}`, `amigaos4/sdk/ppc-amigaos/SDK/include`, `morphos/sdk/{include,os-include}`.
+- **OS3 system headers come from the toolchain, not AmigaSDK-gcc.** `exec/*.h`, `dos/*.h`, `proto/*.h`, `inline/*.h` and the `.i` includes are in `/opt/amiga/m68k-amigaos/ndk-include` (Docker image or Bebbo install). A missing one on OS3 means the toolchain install is broken or incomplete, not that an SDK path is wrong. Look headers up through **Reference Caches** above: the toolchain cache for every target, the SDK repo cache for autodocs, third-party headers and OS4/MorphOS system headers.
 
 ### Other Amiga-likes and architectures (NOT verified in this repo)
 
@@ -192,7 +234,7 @@ When asked for a target not covered here: (1) identify the CPU architecture and 
 
 1. Read the project's build docs (`AGENTS.md`, `README`, `Makefile*`, `build_*.sh`).
 2. Pick the target OS/arch, then run the project script (or the Docker pattern above).
-3. On failure: show the real output; classify as missing include (check SDK paths and the cache), undefined reference (missing `-l`, wrong multilib, libnix errno), or a platform `#ifdef` problem.
+3. On failure: show the real output; classify as missing include (find the header in the toolchain cache and check `search-path.txt` for the project's runtime flag; a header outside that search order needs a `-I`), undefined reference (missing `-l`, wrong multilib, libnix errno), or a platform `#ifdef` problem.
 4. Verify the produced binary exists in `out/` (or equivalent) and, if an emulator is available (AmiKit/Amiberry/WinUAE/QEMU for OS4/MorphOS), smoke-test it.
 
 ---
