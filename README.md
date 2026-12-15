@@ -67,15 +67,15 @@ The skill uses whichever shell, file-reading and web tools its host provides. A 
 | `SKILL.md` | The skill itself: instructions, build reference and source-matching rules |
 | `agents/openai.yaml` | ChatGPT/Codex display metadata; Claude uses the same `SKILL.md` |
 | `scripts/sync-cache.sh` | Creates or updates the AmigaSDK-gcc sparse clone in `cache/amigasdk-gcc` and prints its path |
-| `scripts/sync-toolchain-headers.sh` | Copies the headers (and `fd`/`sfd` files) out of the local `sacredbanana/amiga-compiler` images into `cache/toolchain/<target>`, with each compiler's include search order, and prints the path |
+| `scripts/sync-toolchain-headers.sh` | Pulls the `sacredbanana/amiga-compiler` images if needed (with a daily update check) and copies their headers (and `fd`/`sfd` files) into `cache/toolchain/<target>`, with each compiler's include search order, and prints the path |
 | `cache/` | Created on first use; git-ignored, never commit it |
 
 To refresh the caches by hand:
 
 ```bash
 bash scripts/sync-cache.sh
-bash scripts/sync-toolchain-headers.sh                  # images already pulled
-PULL=1 bash scripts/sync-toolchain-headers.sh m68k-amigaos   # pull first (1.5-3.5 GB per image)
+bash scripts/sync-toolchain-headers.sh m68k-amigaos    # pulls the image if needed (1.5-3.5 GB each)
+PULL=never bash scripts/sync-toolchain-headers.sh      # use only images already pulled
 ```
 
 ## License

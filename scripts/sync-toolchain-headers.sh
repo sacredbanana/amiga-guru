@@ -12,11 +12,19 @@
 # and never GCC's own internal headers (lib/gcc*).
 #
 # Usage: sync-toolchain-headers.sh [m68k-amigaos] [ppc-amigaos] [ppc-morphos]
-#   No arguments means all three. Uses images already on this machine; set
-#   PULL=1 to docker pull them first (each image is 1.5-3.5 GB).
-#   IMAGE_REPO overrides the image name (default sacredbanana/amiga-compiler).
+#   No arguments means all three; name only the targets you need, because a
+#   missing image is downloaded (1.5-3.5 GB each, several minutes).
 #
-# A target is skipped when its image is missing, and re-copied only when the
+# Environment:
+#   PULL=auto    (default) docker pull an image that is not on this machine,
+#                and check for a newer one at most every PULL_EVERY_HOURS.
+#   PULL=always  check for a newer image on every run (PULL=1 also means this).
+#   PULL=never   use only images already on this machine (PULL=0 also).
+#   PULL_EVERY_HOURS  hours between update checks with PULL=auto (default 24).
+#   IMAGE_REPO   image name (default sacredbanana/amiga-compiler).
+#
+# A failed pull is not fatal: the local image is used if there is one, and a
+# target without an image is skipped. Headers are re-copied only when the
 # image ID changes. Prints the cache root on the last line of stdout when at
 # least one target is available; exits non-zero when none is.
 set -euo pipefail
@@ -24,6 +32,13 @@ set -euo pipefail
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$SKILL_DIR/cache/toolchain"
 IMAGE_REPO="${IMAGE_REPO:-sacredbanana/amiga-compiler}"
+PULL_EVERY_HOURS="${PULL_EVERY_HOURS:-24}"
+case "${PULL:-auto}" in
+  auto|"") PULL=auto ;;
+  always|1|yes|true) PULL=always ;;
+  never|0|no|false) PULL=never ;;
+  *) echo "PULL must be auto, always or never (got '$PULL')." >&2; exit 1 ;;
+esac
 
 if [ $# -gt 0 ]; then
   TARGETS=("$@")
@@ -53,11 +68,39 @@ for t in "${TARGETS[@]}"; do
   esac
 
   image="$IMAGE_REPO:$t"
-  if [ "${PULL:-0}" = 1 ]; then
-    docker pull "$image" >&2 || echo "docker pull $image failed; using the local copy if there is one." >&2
+  # The stamp records the last successful pull. It lives outside $ROOT/$t,
+  # which is replaced whenever the headers are copied again.
+  stamp="$ROOT/.last-pull-$t"
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    present=1
+  else
+    present=0
+  fi
+  pull=0
+  case "$PULL" in
+    always) pull=1 ;;
+    auto)
+      if [ "$present" = 0 ]; then
+        pull=1
+      elif [ -z "$(find "$stamp" -mmin "-$((PULL_EVERY_HOURS * 60))" 2>/dev/null)" ]; then
+        pull=1
+      fi
+      ;;
+  esac
+  if [ "$pull" = 1 ]; then
+    if [ "$present" = 0 ]; then
+      echo "$t: downloading $image (1.5-3.5 GB, may take several minutes)..." >&2
+    else
+      echo "$t: checking for a newer $image..." >&2
+    fi
+    if docker pull -q "$image" >/dev/null; then
+      touch "$stamp"
+    else
+      echo "$t: docker pull $image failed; using the local image if there is one." >&2
+    fi
   fi
   if ! id=$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null); then
-    echo "$image is not on this machine; skipping $t (docker pull $image, or rerun with PULL=1)." >&2
+    echo "$image is not on this machine; skipping $t." >&2
     continue
   fi
 

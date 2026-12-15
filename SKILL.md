@@ -22,7 +22,7 @@ Two local caches back API answers. Both live inside this skill's directory:
 | Cache | Created by | Holds | Needs |
 |---|---|---|---|
 | `cache/amigasdk-gcc` | `scripts/sync-cache.sh` | Sparse clone of AmigaSDK-gcc: autodocs, examples, and the headers that repo adds on top of the toolchain | `git`, network |
-| `cache/toolchain/<target>` | `scripts/sync-toolchain-headers.sh` | Every header the cross-compiler sees, copied from the `sacredbanana/amiga-compiler` Docker image for that target | Docker, with the image on this machine |
+| `cache/toolchain/<target>` | `scripts/sync-toolchain-headers.sh` | Every header the cross-compiler sees, copied from the `sacredbanana/amiga-compiler` Docker image for that target | Docker (it pulls the image if needed) |
 
 **AmigaSDK-gcc is not a complete header set.** It is an overlay: the Dockerfiles copy `<os>/sdk/` over the `amigadev/crosstools` base image, which already holds the compiler, the C runtimes and, for OS3, the whole NDK 3.2 (`exec/`, `dos/`, `intuition/`, `graphics/`, `proto/`, `inline/`, `clib/`, the `.i` assembler includes). The repo carries none of those OS3 system headers. For OS4 and MorphOS it carries the full system SDK, but the image adds more (newlib, clib2/clib4, `ppc-amigaos/include`, `includestd`...). Only the toolchain cache has everything, in the order the compiler searches it.
 
@@ -66,11 +66,12 @@ Replace `<skill-dir>` with this skill's directory. **If the script succeeds**, r
 When Docker is available, copy the complete header set out of the toolchain images:
 
 ```bash
-TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh | tail -n 1)               # all targets
-TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh m68k-amigaos | tail -n 1)  # just one
+TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh m68k-amigaos | tail -n 1)  # the target(s) you need
+TC=$(bash <skill-dir>/scripts/sync-toolchain-headers.sh | tail -n 1)               # all three
 ```
 
-- It only reads images already on this machine and skips the rest. `PULL=1` pulls them first, but each image is 1.5–3.5 GB: pull only when the user is building with the images anyway or agrees to the download.
+- It pulls an image that isn't on this machine and checks for a newer one at most once a day (`PULL_EVERY_HOURS`, default 24). A first download is 1.5–3.5 GB per image and can take several minutes, so name only the targets the question needs, run it with a long timeout or in the background, and tell the user it is downloading. `PULL=never` uses only local images; `PULL=always` checks for updates on every run.
+- A failed pull is not fatal: it falls back to the local image, or skips the target if there is none.
 - It copies headers, `fd` and `sfd` files only (about 36 MB for m68k-amigaos, 61 MB for ppc-amigaos, 33 MB for ppc-morphos) and re-copies a target only when its image changes. It takes seconds.
 - `$TC/<target>/` mirrors `/opt/amiga` inside the image: `/opt/amiga/X` is `$TC/<target>/X`.
 - `$TC/<target>/search-path.txt` lists the compiler's `<...>` include search order (first match wins) for each C runtime flag (`[default]`, `[-noixemul]`, `[-mcrt=clib2]`...). Read the section matching the project's flags to say which copy of a header a build would actually pick up.
