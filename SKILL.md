@@ -38,7 +38,7 @@ Never commit a cache; `cache/.gitignore` keeps its contents out of git and out o
 
 ### SDK Repo Cache (AmigaSDK-gcc)
 
-Run at the start of any session where you'll need the autodocs, examples or SDK headers. It creates or updates the sparse clone (docs and headers only, no SDK binaries):
+Run at the start of any session where you'll need the autodocs, examples or SDK headers. It keeps a shallow, sparse, partial clone: only docs, examples and headers are downloaded (about 35 MB in `.git`), never the SDK's libraries or binaries. When AmigaSDK-gcc has a new commit it rebuilds the clone in a few seconds; when GitHub is unreachable it keeps using the existing cache.
 
 ```bash
 CACHE=$(bash <skill-dir>/scripts/sync-cache.sh | tail -n 1)
@@ -48,13 +48,15 @@ Replace `<skill-dir>` with this skill's directory. **If the script succeeds**, r
 
 | Path | Contents | Size |
 |------|----------|------|
-| `amigaos3/docs/` | OS3 autodocs (`Autodocs/`), examples, guides: **the OS3 system API reference in this cache** | ~13 MB |
+| `amigaos3/docs/` | OS3 autodocs (`Autodocs/*.doc`, plus AmigaGuide versions in `Autodocs/AG/`), `Examples/`, `Documentation/`, AmigaGuide manuals (`guide/`): **the OS3 system API reference in this cache** | ~13 MB |
 | `amigaos3/sdk/m68k-amigaos/include/` | OS3 **third-party** headers only: MUI, AmiSSL, OpenSSL, SDL2/3, GLES, Warp3D, CyberGraphX, Picasso96, guigfx, codesets, json-c, SDI, xadmaster... No `exec/`, `dos/`, `intuition/` system headers | ~19 MB |
 | `amigaos3/sdk/m68k-amigaos/ndk-include/` | Only the translator.library v42.4 replacement (`dos/clib/translator_protos.h`, `fd/translator.fd`), not the NDK | <0.1 MB |
-| `amigaos4/docs/` | OS4 autodocs, examples, MUI docs | ~52 MB |
+| `amigaos4/docs/` | OS4 autodocs (`AutoDocs/`), `Examples/` (~750 files), `Documentation/` (SDK PDFs, AHI, AmiSSL, MiniGL, SDL...), MUI docs | ~52 MB |
 | `amigaos4/sdk/ppc-amigaos/SDK/include/` | OS4 SDK system headers (`include_h/`, `netinclude/`) | ~20 MB |
 | `amigaos4/sdk/ppc-amigaos/SDK/local/common/include/` | OS4 local/third-party headers | ~5 MB |
-| `morphos/docs/` | MorphOS autodocs | ~5 MB |
+| `amigaos3/sdk/m68k-amigaos/lib/ExtClasses/`, `amigaos4/sdk/ppc-amigaos/ExtClasses/` | Developer files of bundled MUI custom classes (autodocs, example sources, headers), without the compiled `.mcc`/`.mcp` | <0.1 MB |
+| `amigaos3/sdk/m68k-amigaos/{drivers,support}/AHI/` | AHI driver example sources | ~0.2 MB |
+| `morphos/docs/` | MorphOS autodocs, `Examples/`, AmigaGuide manuals (`Guide/`), SDL notes | ~5 MB |
 | `morphos/sdk/include/` | MorphOS SDK headers | ~9 MB |
 | `morphos/sdk/os-include/` | MorphOS OS includes | ~8 MB |
 | `morphos/sdk/ppc-morphos/include/` | MorphOS PPC-specific headers | ~0.3 MB |
@@ -94,12 +96,21 @@ If the script fails or no image is present, say so and use the next source below
 
 Never present an OS4 or MorphOS copy of a header as the OS3 one. If you use it to answer an OS3 question, say so: OS4 calls go through interfaces (`IExec->AllocVecTags()`, `interfaces/`, `inline4/`) and MorphOS uses `ppcinline/` and its own extensions, so prototypes and structures can differ from NDK 3.2.
 
+### Reading Amiga Text Files
+
+- **Treat every text file in both caches as ISO-8859-1 (Latin-1), never UTF-8**: autodocs, AmigaGuide files, headers and examples alike. Pure-ASCII files read the same either way, so assume Latin-1 for all of them.
+- Search with `LC_ALL=C grep -a`. In a UTF-8 locale, GNU grep treats Latin-1 bytes as binary and prints "Binary file matches" instead of the lines.
+- Convert before quoting or showing a file: `iconv -f ISO-8859-1 -t UTF-8 <file>`.
+- **AmigaGuide** (hypertext read with MultiView) is plain text with markup: `@database`, then sections from `@node <name> "<title>"` to `@endnode`, with links written as `@{"label" link <node>}` (or `link <file>/<node>`). List a file's sections with `grep -ain '^@node' <file>`, read one section from its `@node` line to the next `@endnode`, and drop the `@{...}` markup when quoting. AmigaGuide files are the `*.guide` files and, without an extension, every file in `amigaos3/docs/Autodocs/AG/`.
+- For OS3 functions, `amigaos3/docs/Autodocs/<library>.doc` has the same text as `Autodocs/AG/<library>` without the markup, so search the `.doc` first and use the AG version to follow its cross-references.
+- For usage patterns, look in `<os>/docs/Examples/` (and the `ExtClasses` developer folders for MUI classes) before writing code from the autodocs alone, and cite the example you followed.
+
 ### Using the Caches
 
 ```bash
 # OS3 system headers (toolchain cache)
-cat $TC/m68k-amigaos/m68k-amigaos/ndk-include/exec/nodes.h
-grep -rn "struct Node" $TC/m68k-amigaos/m68k-amigaos/ndk-include/exec/
+iconv -f ISO-8859-1 -t UTF-8 $TC/m68k-amigaos/m68k-amigaos/ndk-include/exec/nodes.h
+LC_ALL=C grep -rna "struct Node" $TC/m68k-amigaos/m68k-amigaos/ndk-include/exec/
 ls $TC/m68k-amigaos/m68k-amigaos/ndk-include/proto/
 cat $TC/m68k-amigaos/search-path.txt
 
@@ -107,16 +118,24 @@ cat $TC/m68k-amigaos/search-path.txt
 find $TC/ppc-amigaos -name "exec.h"
 
 # OS3 autodocs and third-party headers (SDK repo cache)
-grep -rn "AllocMem" $CACHE/amigaos3/docs/Autodocs/exec.doc | head -20
+LC_ALL=C grep -na "AllocMem" $CACHE/amigaos3/docs/Autodocs/exec.doc | head -20
 find $CACHE -name "*.doc" | grep -i exec
 ls $CACHE/amigaos3/sdk/m68k-amigaos/include/mui/
 
+# AmigaGuide: list sections, then find which guides mention a topic
+LC_ALL=C grep -ain '^@node' $CACHE/amigaos3/docs/Autodocs/AG/exec | head
+LC_ALL=C grep -rlai "AHI_AllocAudio" $CACHE/*/docs/ --include='*.guide'
+LC_ALL=C grep -rlai "AllocMem" $CACHE/amigaos3/docs/Autodocs/AG/   # separately: --include would skip these extensionless files
+
+# Examples that use an API
+LC_ALL=C grep -rlai "MUIA_Window_Title" $CACHE/*/docs/Examples/ | head
+
 # OS4 and MorphOS system headers (complete in either cache)
-grep -rn "AllocVecTags" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/include_h/interfaces/exec.h
-cat $CACHE/morphos/sdk/os-include/exec/memory.h
+LC_ALL=C grep -na "AllocVecTags" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/include_h/interfaces/exec.h
+iconv -f ISO-8859-1 -t UTF-8 $CACHE/morphos/sdk/os-include/exec/memory.h
 
 # Cross-OS comparison
-grep -rn "IExec" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/ | head -10
+LC_ALL=C grep -rna "IExec" $CACHE/amigaos4/sdk/ppc-amigaos/SDK/include/ | head -10
 ```
 
 When citing a file:
@@ -213,7 +232,7 @@ Makefile skeleton used by all three: `-MP -MMD` dependency files, `VPATH` over `
 - **libnix errno change** (new Bebbo libnix): `errno` became `(*__errno)`, so any pre-built `libnix` static library that touches errno (e.g. `libjson-c.a`) fails to link with `undefined reference to 'errno'` until rebuilt against the new headers. `libamisslstubs.a` is clean; `libamisslauto.a` references errno (rebuild from the AmiSSL SDK's `autoinit_amissl_main.c` if you need it). `Dockerfile.libnix` + `update-libnix.sh` regenerate libnix into the SDK repo.
 - **Catalog/localization builds**: `.catalog` files come from `.pot`/`.po` via `xgettext`, `msgmerge -U` and `flexcat`; changing a `STRING_*` without regenerating `*_cat.c/.h` fails at link time.
 - **Build-number sed**: the Makefiles rewrite `version.h` on every compile; do not hand-edit it.
-- **Host line endings/encoding**: Amiga source and docs are often ISO 8859-1; check the project's rules before editing with tools that assume UTF-8.
+- **Host line endings/encoding**: Amiga source and docs are almost always ISO-8859-1 (Latin-1), not UTF-8. Keep them Latin-1 when editing (check the project's rules), and don't let tools that assume UTF-8 rewrite them.
 - **Per-target `#ifdef`s**: guard OS-specific code with `__AMIGAOS3__`, `__AMIGAOS4__`, `__MORPHOS__` (and project macros such as `DAEMON`) and keep all targets compiling.
 - Packaging: `package.sh` in AmigaGPT does a clean build for all three platforms, copies executables and catalogs into a bundle directory and creates an `.lha`.
 - **OS3 system headers come from the toolchain, not AmigaSDK-gcc.** `exec/*.h`, `dos/*.h`, `proto/*.h`, `inline/*.h` and the `.i` includes are in `/opt/amiga/m68k-amigaos/ndk-include` (Docker image or Bebbo install). A missing one on OS3 means the toolchain install is broken or incomplete, not that an SDK path is wrong. Look headers up through **Reference Caches** above: the toolchain cache for every target, the SDK repo cache for autodocs, third-party headers and OS4/MorphOS system headers.

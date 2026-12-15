@@ -4,7 +4,7 @@ A skill for Amiga software development in the [ChatGPT desktop app](https://lear
 
 ## What it does
 
-- **Up-to-date API reference**: keeps a local sparse clone of [sacredbanana/AmigaSDK-gcc](https://github.com/sacredbanana/AmigaSDK-gcc) (autodocs, examples and SDK headers for OS3, OS4 and MorphOS, no binaries) and, when Docker is available, a copy of every header in the `sacredbanana/amiga-compiler` toolchain images (including the OS3 NDK 3.2, which the SDK repo does not carry). It searches them directly for function signatures, structs, constants and examples, and links every file it cites.
+- **Up-to-date API reference**: keeps a local sparse clone of [sacredbanana/AmigaSDK-gcc](https://github.com/sacredbanana/AmigaSDK-gcc) (autodocs, AmigaGuide manuals, examples and SDK headers for OS3, OS4 and MorphOS, no binaries) and, when Docker is available, a copy of every header in the `sacredbanana/amiga-compiler` toolchain images (including the OS3 NDK 3.2, which the SDK repo does not carry). It searches them directly for function signatures, structs, constants and examples, and links every file it cites.
 - **Classic books**: recommends the best manual from the [retro-commodore.eu](https://www.retro-commodore.eu/amiga-development/) catalog (ROM Kernel Reference Manuals, Hardware Reference Manual, Intuition Reference Manual, Abacus titles, ARexx...) with direct download links.
 - **Real-time 3D graphics**: points to Andrew Tyler's [Amiga Real-Time 3D Graphics](https://amigasourcecodepreservation.gitlab.io/amiga-real-time-3d-graphics) (full book and 68000 sources, CC BY-SA 4.0), Michael Watson's [Frontier: Elite II renderer write-up](http://watsonmw.com/fintro/) and its C source [fe2-intro](https://github.com/watsonmw/fe2-intro) for 3D engines, fixed-point maths, depth sorting and palette tricks.
 - **Building and cross-compiling**: verified toolchain settings, Docker images (`sacredbanana/amiga-compiler:m68k-amigaos`, `ppc-amigaos`, `ppc-morphos`), Makefile patterns, native Bebbo GCC setup, and known gotchas such as `-fbaserel` with MUI/BOOPSI and the libnix `errno` link error.
@@ -66,7 +66,7 @@ The skill uses whichever shell, file-reading and web tools its host provides. A 
 |------|---------|
 | `SKILL.md` | The skill itself: instructions, build reference and source-matching rules |
 | `agents/openai.yaml` | ChatGPT/Codex display metadata; Claude uses the same `SKILL.md` |
-| `scripts/sync-cache.sh` | Creates or updates the AmigaSDK-gcc sparse clone in `cache/amigasdk-gcc` and prints its path |
+| `scripts/sync-cache.sh` | Keeps a shallow, sparse, partial clone of AmigaSDK-gcc in `cache/amigasdk-gcc` (docs, examples and headers only, about 35 MB of git data plus 130 MB of files), rebuilds it when the repo changes, and prints its path |
 | `scripts/sync-toolchain-headers.sh` | Pulls the `sacredbanana/amiga-compiler` images if needed (with a daily update check) and copies their headers (and `fd`/`sfd` files) into `cache/toolchain/<target>`, with each compiler's include search order, and prints the path |
 | `cache/` | Created on first use; git-ignored, never commit it |
 
