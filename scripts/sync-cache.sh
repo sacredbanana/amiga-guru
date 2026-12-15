@@ -10,11 +10,20 @@ REPO="https://github.com/sacredbanana/AmigaSDK-gcc"
 
 mkdir -p "$SKILL_DIR/cache"
 # Keep cache contents out of version control and out of packaged .skill files.
-[ -f "$SKILL_DIR/cache/.gitignore" ] || printf '*\n!.gitignore\n' > "$SKILL_DIR/cache/.gitignore"
+# A lone "*" also ignores this .gitignore, so git status stays clean.
+printf '*\n' > "$SKILL_DIR/cache/.gitignore"
+
+# The cache is a read-only mirror, so fetch the latest commit and move onto it.
+# A shallow `git pull` fails with "divergent branches" once master has moved
+# on, unless the user's git config happens to choose a merge strategy.
+sync_master() {
+  git -C "$CACHE" fetch -q --depth=1 origin master >&2
+  git -C "$CACHE" checkout -q -f -B master FETCH_HEAD >&2
+}
 
 if [ -d "$CACHE/.git" ]; then
   echo "Updating existing cache..." >&2
-  git -C "$CACHE" pull --depth=1 origin master >&2
+  sync_master
 else
   echo "Creating cache (sparse clone)..." >&2
   mkdir -p "$CACHE"
@@ -38,7 +47,7 @@ build.sh
 update-libnix.sh
 Dockerfile.*
 SPARSE
-  git -C "$CACHE" pull --depth=1 origin master >&2
+  sync_master
 fi
 
 echo "$CACHE"

@@ -42,7 +42,8 @@ fi
 
 mkdir -p "$ROOT"
 # Keep cache contents out of version control and out of packaged .skill files.
-[ -f "$SKILL_DIR/cache/.gitignore" ] || printf '*\n!.gitignore\n' > "$SKILL_DIR/cache/.gitignore"
+# A lone "*" also ignores this .gitignore, so git status stays clean.
+printf '*\n' > "$SKILL_DIR/cache/.gitignore"
 
 available=0
 for t in "${TARGETS[@]}"; do
